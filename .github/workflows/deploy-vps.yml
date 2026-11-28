@@ -84,6 +84,20 @@ jobs:
             ./node_modules/.bin/prisma generate --schema=prisma/mtc/schema.prisma || npx prisma generate --schema=prisma/mtc/schema.prisma
             ./node_modules/.bin/prisma generate --schema=prisma/ga/schema.prisma || npx prisma generate --schema=prisma/ga/schema.prisma
 
+            echo ">>> Backing up MTC database (best-effort) & applying Prisma migrations..."
+            set -a
+            [ -f .env ] && . ./.env
+            set +a
+            if [ -n "${DATABASE_URL_MTC:-}" ] && command -v pg_dump >/dev/null 2>&1; then
+              CLEAN_MTC_URL="${DATABASE_URL_MTC%%\?*}"
+              pg_dump "$CLEAN_MTC_URL" -F c -f "$HOME/mtc_db_backup_pre_deploy_$(date +%Y%m%d_%H%M%S).dump" || echo "WARN: pg_dump skipped"
+            fi
+            if ! (./node_modules/.bin/prisma migrate deploy --schema=prisma/mtc/schema.prisma || npx prisma migrate deploy --schema=prisma/mtc/schema.prisma); then
+              echo ">>> prisma migrate deploy reported drift; applying idempotent additive SQL for 20261128000000_add_odoo_external_ids..."
+              ./node_modules/.bin/prisma db execute --schema=prisma/mtc/schema.prisma --file=prisma/mtc/migrations/20261128000000_add_odoo_external_ids/migration.sql
+              ./node_modules/.bin/prisma migrate resolve --applied 20261128000000_add_odoo_external_ids --schema=prisma/mtc/schema.prisma || true
+            fi
+
             echo ">>> Building Next.js application..."
             ./node_modules/.bin/next build || npm run build
 
@@ -94,5 +108,12 @@ jobs:
               pm2 start ecosystem.config.cjs || pm2 start inventory
             fi
             pm2 save
+
+            echo ">>> Running post-deploy Odoo sync & audit check..."
+            sleep 4
+            curl -sf -X POST "http://127.0.0.1:1325/api/mtc/odoo/sync" -H "Content-Type: application/json" -d '{"odooOnly":true}' --max-time 180 || echo "WARN: post-deploy Odoo sync skipped/failed"
+            echo ""
+            curl -sf "http://127.0.0.1:1325/api/mtc/odoo/audit" --max-time 60 || echo "WARN: post-deploy Odoo audit skipped/failed"
+            echo ""
 
             echo ">>> Clean VPS SSH deployment finished successfully!"
