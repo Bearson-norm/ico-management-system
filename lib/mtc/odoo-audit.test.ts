@@ -72,3 +72,29 @@ test('computeOdooAuditDiscrepancies ignores manually archived PRs, cancelled PRs
   assert.equal(result.summary.totalIssues, 0);
   assert.equal(result.summary.unlinkedIdsCount, 0);
 });
+
+test('computeOdooAuditDiscrepancies does not false-alarm when all local rows for a PR already have POs or are DONE', () => {
+  const result = computeOdooAuditDiscrepancies({
+    odooPrs: [
+      { id: 3103, name: 'PR03103', state: 'approved', create_date: '2026-10-01 00:00:00', line_ids: [10] },
+      { id: 3990, name: 'PR03990', state: 'approved', create_date: '2026-10-02 00:00:00', line_ids: [11] },
+    ],
+    odooPosByPr: {
+      PR03103: [
+        { id: 1001, name: 'P11969', state: 'done', origin: 'PR03103' },
+        { id: 1002, name: 'P16249', state: 'done', origin: 'PR03103' },
+      ],
+      PR03990: [
+        { id: 1003, name: 'P14770', state: 'purchase', origin: 'PR03990' },
+        { id: 1004, name: 'P13789', state: 'done', origin: 'PR03990' },
+      ],
+    },
+    localTrackings: [
+      { id: 909, nomorPr: 'PR03103', nomorPo: 'P11969', statusPr: 'RECEIVED', statusPo: 'DONE', odooPrLineId: 10, odooPoLineId: 101 },
+      { id: 796, nomorPr: 'PR03990', nomorPo: 'P14770', statusPr: 'PO', statusPo: 'PO', odooPrLineId: 11, odooPoLineId: 102 },
+    ],
+  });
+
+  assert.equal(result.summary.missingPoCount, 0);
+  assert.equal(result.summary.totalIssues, 0);
+});

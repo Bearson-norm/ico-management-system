@@ -111,6 +111,14 @@ export function computeOdooAuditDiscrepancies(params: {
     if (activeRows.length === 0) continue;
 
     if (confirmedPos.length > 0) {
+      const hasPendingRowWithoutPo = activeRows.some((r) => {
+        const spPr = (r.statusPr || '').toUpperCase();
+        const spPo = (r.statusPo || '').toUpperCase();
+        const isDone = spPo === 'DONE' || spPr === 'RECEIVED';
+        return !isDone && !(r.nomorPo || '').trim();
+      });
+      if (!hasPendingRowWithoutPo) continue;
+
       const localPoSet = new Set(activeRows.map((r) => (r.nomorPo || '').trim()).filter(Boolean));
       const missingPos = confirmedPos.filter((p) => !localPoSet.has((p.name || '').trim()));
       if (missingPos.length > 0) {
