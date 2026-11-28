@@ -4,6 +4,102 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { compareLocations } from '@/lib/utils';
 
+const SIGNATURE_ROLES = [
+  { role: 'Admin Maintenance', width: '18%' },
+  { role: 'Production Team', width: '18%' },
+  { role: 'Supervisor Production', width: '20%' },
+  { role: 'Assistant Manager Production', width: '22%' },
+  { role: 'Senior Supply Chain Manager', width: '22%' },
+] as const;
+
+const SIGNATURE_HEADERS = [
+  { label: 'Dibuat oleh,', colSpan: 1 },
+  { label: 'Dihitung oleh,', colSpan: 1 },
+  { label: 'Diperiksa oleh,', colSpan: 1 },
+  { label: 'Mengetahui,', colSpan: 2 },
+] as const;
+
+/** Shared 5-column approval signature table for both form and report print modes. */
+function MtcOpnameSignatureTable() {
+  const cellBorder = '1px solid #000';
+  return (
+    <table
+      style={{
+        width: '100%',
+        borderCollapse: 'collapse',
+        tableLayout: 'fixed',
+        marginTop: 18,
+        fontSize: 9.5,
+        pageBreakInside: 'avoid',
+        breakInside: 'avoid',
+      }}
+    >
+      <colgroup>
+        {SIGNATURE_ROLES.map((item) => (
+          <col key={item.role} style={{ width: item.width }} />
+        ))}
+      </colgroup>
+      <tbody>
+        <tr>
+          {SIGNATURE_HEADERS.map((header) => (
+            <td
+              key={header.label}
+              colSpan={header.colSpan}
+              style={{
+                border: cellBorder,
+                padding: '4px 4px',
+                textAlign: 'center',
+              }}
+            >
+              {header.label}
+            </td>
+          ))}
+        </tr>
+        <tr>
+          {SIGNATURE_ROLES.map((item) => (
+            <td
+              key={item.role}
+              style={{
+                border: cellBorder,
+                padding: '4px 3px',
+                textAlign: 'center',
+                fontSize: 9,
+              }}
+            >
+              {item.role}
+            </td>
+          ))}
+        </tr>
+        <tr>
+          {SIGNATURE_ROLES.map((item) => (
+            <td
+              key={item.role}
+              style={{
+                border: cellBorder,
+                height: 76,
+                verticalAlign: 'bottom',
+                padding: '4px 8px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  width: '100%',
+                }}
+              >
+                <span>(</span>
+                <span>)</span>
+              </div>
+            </td>
+          ))}
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
 export default function MtcOpnamePrintPage({ params }: { params: { id: string } }) {
   const sessionId = params.id;
   const [data, setData] = useState<any>(null);
@@ -440,27 +536,6 @@ export default function MtcOpnamePrintPage({ params }: { params: { id: string } 
               ))}
             </tbody>
           </table>
-
-          {/* Signature Block for Form Mode */}
-          <div style={{ display: 'flex', justifyContent: 'space-around', textAlign: 'center', marginTop: 24, pageBreakInside: 'avoid' }}>
-            <div style={{ width: '40%' }}>
-              <div style={{ fontSize: 10.5, marginBottom: 44, fontWeight: 'bold' }}>Petugas Penghitung Lapangan,</div>
-              <div style={{ borderBottom: '1px solid #000', fontWeight: 'bold', paddingBottom: 3 }}>
-                ( &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; )
-              </div>
-              <div style={{ fontSize: 9.5, marginTop: 3 }}>Teknisi / Staff Audit MTC</div>
-              <div style={{ fontSize: 8.5, marginTop: 2 }}>Tgl: ............................................</div>
-            </div>
-
-            <div style={{ width: '40%' }}>
-              <div style={{ fontSize: 10.5, marginBottom: 44, fontWeight: 'bold' }}>Supervisor / Penanggung Jawab MTC,</div>
-              <div style={{ borderBottom: '1px solid #000', fontWeight: 'bold', paddingBottom: 3 }}>
-                ( &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; )
-              </div>
-              <div style={{ fontSize: 9.5, marginTop: 3 }}>Supervisor / PIC Gudang MTC</div>
-              <div style={{ fontSize: 8.5, marginTop: 2 }}>Tgl: ............................................</div>
-            </div>
-          </div>
         </>
       )}
 
@@ -585,27 +660,10 @@ export default function MtcOpnamePrintPage({ params }: { params: { id: string } 
               })}
             </tbody>
           </table>
-
-          {/* Signature Block for Report Mode */}
-          <div style={{ display: 'flex', justifyContent: 'space-around', textAlign: 'center', marginTop: 24, pageBreakInside: 'avoid' }}>
-            <div style={{ width: '40%' }}>
-              <div style={{ fontSize: 10.5, marginBottom: 44 }}>Dihitung Oleh,</div>
-              <div style={{ borderBottom: '1px solid #000', fontWeight: 'bold', paddingBottom: 3 }}>
-                ( &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; )
-              </div>
-              <div style={{ fontSize: 9.5, marginTop: 3 }}>Admin / Teknisi Maintenance</div>
-            </div>
-
-            <div style={{ width: '40%' }}>
-              <div style={{ fontSize: 10.5, marginBottom: 44 }}>Diketahui & Disetujui Oleh,</div>
-              <div style={{ borderBottom: '1px solid #000', fontWeight: 'bold', paddingBottom: 3 }}>
-                ( {session.approvedBy || '.........................................'} )
-              </div>
-              <div style={{ fontSize: 9.5, marginTop: 3 }}>Manufacturing Manager / Supervisor</div>
-            </div>
-          </div>
         </>
       )}
+
+      <MtcOpnameSignatureTable />
     </div>
   );
 }
