@@ -2,12 +2,15 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import ShellLayout from '@/components/shared/ShellLayout';
 import { compareLocations } from '@/lib/utils';
+import { deleteMtcOpnameSession } from '@/lib/mtc/opnameActions';
 
 export default function MtcOpnameDetailPage({ params }: { params: { id: string } }) {
   const sessionId = params.id;
+  const router = useRouter();
   const { data: sessionData, status: authStatus } = useSession();
   const isEditor = (sessionData?.user as any)?.role === 'editor';
 
@@ -390,7 +393,26 @@ export default function MtcOpnameDetailPage({ params }: { params: { id: string }
     }
   }
 
-  // Filtered & Sorted items
+  async function handleDeleteSession() {
+    if (!session) return;
+    setActionLoading('delete-opname');
+    try {
+      const result = await deleteMtcOpnameSession({
+        id: sessionId,
+        judul: session.judul,
+        totalItems: stats?.totalItems,
+        countedItems: stats?.countedItems,
+      });
+      if (result.deleted) {
+        alert(result.message || 'Sesi Stock Opname berhasil dihapus.');
+        router.push('/mtc/opname');
+      } else if (result.error) {
+        alert(`Gagal menghapus sesi: ${result.error}`);
+      }
+    } finally {
+      setActionLoading(null);
+    }
+  }
   const filteredItems = useMemo(() => {
     let result = items.filter(item => {
       if (search.trim()) {
@@ -632,6 +654,28 @@ export default function MtcOpnameDetailPage({ params }: { params: { id: string }
                 title="Batal ACC & kembalikan status ke DRAFT untuk diedit ulang"
               >
                 {actionLoading === 'unpost-opname' ? '⏳ Resetting...' : '↩️ Batal ACC'}
+              </button>
+            )}
+
+            {isEditor && session.status !== 'POSTED' && (
+              <button
+                type="button"
+                onClick={handleDeleteSession}
+                disabled={actionLoading === 'delete-opname'}
+                style={{
+                  fontSize: 11,
+                  fontWeight: 800,
+                  color: '#f87171',
+                  background: 'rgba(239, 68, 68, 0.15)',
+                  padding: '6px 12px',
+                  borderRadius: 8,
+                  border: '1px solid rgba(239, 68, 68, 0.3)',
+                  cursor: actionLoading === 'delete-opname' ? 'not-allowed' : 'pointer',
+                  opacity: actionLoading === 'delete-opname' ? 0.6 : 1,
+                }}
+                title="Hapus sesi Stock Opname ini (hanya untuk sesi yang belum di-posting)"
+              >
+                {actionLoading === 'delete-opname' ? '⏳ Menghapus...' : '🗑️ Hapus Sesi'}
               </button>
             )}
           </div>

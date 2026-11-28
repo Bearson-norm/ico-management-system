@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import ShellLayout from '@/components/shared/ShellLayout';
+import { deleteMtcOpnameSession } from '@/lib/mtc/opnameActions';
 
 export default function MtcOpnameStandaloneDashboardPage() {
   const { data: sessionData, status: authStatus } = useSession();
@@ -13,6 +14,7 @@ export default function MtcOpnameStandaloneDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   // Form states for new session
   const [judul, setJudul] = useState('');
@@ -71,6 +73,26 @@ export default function MtcOpnameStandaloneDashboardPage() {
       alert('Terjadi kesalahan koneksi jaringan.');
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleDeleteSession(s: any) {
+    setDeletingId(s.id);
+    try {
+      const result = await deleteMtcOpnameSession({
+        id: s.id,
+        judul: s.judul,
+        totalItems: s.totalItems,
+        countedItems: s.countedItems,
+      });
+      if (result.deleted) {
+        await fetchSessions();
+        alert(result.message || 'Sesi Stock Opname berhasil dihapus.');
+      } else if (result.error) {
+        alert(`Gagal menghapus sesi: ${result.error}`);
+      }
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -365,6 +387,28 @@ export default function MtcOpnameStandaloneDashboardPage() {
                       >
                         📊 Laporan
                       </Link>
+
+                      {s.status !== 'POSTED' && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSession(s)}
+                          disabled={deletingId === s.id}
+                          style={{
+                            padding: '8px 12px',
+                            fontSize: 12,
+                            fontWeight: 700,
+                            background: 'rgba(239, 68, 68, 0.15)',
+                            border: '1px solid rgba(239, 68, 68, 0.35)',
+                            color: '#f87171',
+                            borderRadius: 8,
+                            cursor: deletingId === s.id ? 'not-allowed' : 'pointer',
+                            opacity: deletingId === s.id ? 0.6 : 1,
+                          }}
+                          title="Hapus sesi Stock Opname yang belum di-posting"
+                        >
+                          {deletingId === s.id ? '⏳ Menghapus...' : '🗑️ Hapus'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
