@@ -85,12 +85,12 @@ jobs:
             ./node_modules/.bin/prisma generate --schema=prisma/ga/schema.prisma || npx prisma generate --schema=prisma/ga/schema.prisma
 
             echo ">>> Backing up MTC database (best-effort) & applying Prisma migrations..."
-            set -a
-            [ -f .env ] && . ./.env
-            set +a
-            if [ -n "${DATABASE_URL_MTC:-}" ] && command -v pg_dump >/dev/null 2>&1; then
-              CLEAN_MTC_URL="${DATABASE_URL_MTC%%\?*}"
-              pg_dump "$CLEAN_MTC_URL" -F c -f "$HOME/mtc_db_backup_pre_deploy_$(date +%Y%m%d_%H%M%S).dump" || echo "WARN: pg_dump skipped"
+            if [ -f .env ] && command -v pg_dump >/dev/null 2>&1; then
+              RAW_MTC_URL="$(grep -E '^[[:space:]]*DATABASE_URL_MTC=' .env | head -n 1 | cut -d= -f2- | tr -d "\"'\r")" || true
+              if [ -n "$RAW_MTC_URL" ]; then
+                CLEAN_MTC_URL="${RAW_MTC_URL%%\?*}"
+                pg_dump "$CLEAN_MTC_URL" -F c -f "$HOME/mtc_db_backup_pre_deploy_$(date +%Y%m%d_%H%M%S).dump" || echo "WARN: pg_dump skipped"
+              fi
             fi
             if ! (./node_modules/.bin/prisma migrate deploy --schema=prisma/mtc/schema.prisma || npx prisma migrate deploy --schema=prisma/mtc/schema.prisma); then
               echo ">>> prisma migrate deploy reported drift; applying idempotent additive SQL for 20261128000000_add_odoo_external_ids..."
