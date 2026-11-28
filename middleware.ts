@@ -61,8 +61,8 @@ export default async function middleware(req: NextRequest) {
       return NextResponse.next();
     }
     
-    // Cron auto-sync bypass for Odoo background sync
-    if (pathname === '/api/mtc/odoo/sync') {
+    // Cron auto-sync & audit bypass (route handlers enforce localhost/CRON_TOKEN/editor auth)
+    if (pathname === '/api/mtc/odoo/sync' || pathname === '/api/mtc/odoo/audit') {
       return NextResponse.next();
     }
     
