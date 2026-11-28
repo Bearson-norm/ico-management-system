@@ -13,6 +13,117 @@ export const PENDING_ARRIVAL_WHERE = {
   statusPr: { notIn: ['CANCELLED', 'REJECTED', 'RECEIVED'] },
 };
 
+/** Prisma where clause for open local PR numbers whose Odoo status should still be fetched even if older than 60 days. */
+export function buildOpenLocalPrsWhere() {
+  return {
+    nomorPr: { not: null },
+    AND: [
+      {
+        OR: [
+          { statusPr: { in: ['DRAFT', 'TO_APPROVE', 'APPROVED', 'RFQ'] } },
+          { nomorPo: null },
+          { nomorPo: '' },
+          { statusPo: null },
+          { statusPo: { notIn: ['DONE', 'CANCELLED'] } },
+        ],
+      },
+      { statusPr: { notIn: ['CANCELLED', 'REJECTED', 'RECEIVED'] } },
+      { OR: [{ linkedPartsJson: null }, { NOT: { linkedPartsJson: { contains: '"manuallyArchived":true' } } }] },
+    ],
+  };
+}
+
+/**
+ * Prisma where clause for active procurement items that must participate in Odoo PO/GR sync.
+ * Explicitly allows statusPo: null because PostgreSQL `NOT` / `NOT IN` drops NULL rows,
+ * and omits statusPr: null because statusPr is non-nullable in the schema.
+ */
+export function buildActiveTrackingSyncWhere(checkDaysAgo: Date) {
+  return {
+    AND: [
+      {
+        OR: [
+          { nomorPr: { not: null, notIn: ['', '-'] } },
+          { nomorPo: { not: null, notIn: ['', '-'] } },
+        ],
+      },
+      {
+        OR: [
+          { statusPo: null },
+          { statusPo: { not: 'DONE' } },
+          { linkGr: { contains: 'model=stock.picking' } },
+        ],
+      },
+      {
+        statusPr: { notIn: ['CANCELLED', 'REJECTED'] },
+      },
+      {
+        OR: [
+          { statusPo: null },
+          { statusPo: { not: 'CANCELLED' } },
+        ],
+      },
+      {
+        OR: [
+          { statusPr: { not: 'RECEIVED' } },
+          { tanggalTerima: { gte: checkDaysAgo } },
+          { tanggalTerima: null },
+          { linkGr: { contains: 'model=stock.picking' } },
+        ],
+      },
+      {
+        OR: [
+          { linkedPartsJson: null },
+          { NOT: { linkedPartsJson: { contains: '"manuallyArchived":true' } } },
+        ],
+      },
+    ],
+  };
+}
+
+/** Pure JS equivalent of buildActiveTrackingSyncWhere (including SQL NULL semantics) for unit tests. */
+export function matchesActiveTrackingSyncFilter(
+  row: {
+    nomorPr?: string | null;
+    nomorPo?: string | null;
+    statusPr: string;
+    statusPo?: string | null;
+    tanggalTerima?: Date | string | null;
+    linkGr?: string | null;
+    linkedPartsJson?: string | null;
+  },
+  checkDaysAgo: Date
+): boolean {
+  const hasPr = row.nomorPr != null && row.nomorPr !== '' && row.nomorPr !== '-';
+  const hasPo = row.nomorPo != null && row.nomorPo !== '' && row.nomorPo !== '-';
+  if (!hasPr && !hasPo) return false;
+
+  const hasPickingGr = Boolean(row.linkGr && row.linkGr.includes('model=stock.picking'));
+  if (!(row.statusPo === null || row.statusPo === undefined || row.statusPo !== 'DONE' || hasPickingGr)) {
+    return false;
+  }
+
+  if (row.statusPr === 'CANCELLED' || row.statusPr === 'REJECTED') {
+    return false;
+  }
+
+  if (!(row.statusPo === null || row.statusPo === undefined || row.statusPo !== 'CANCELLED')) {
+    return false;
+  }
+
+  const parsedTerima = row.tanggalTerima ? new Date(row.tanggalTerima) : null;
+  const recentTerima = Boolean(parsedTerima && !isNaN(parsedTerima.getTime()) && parsedTerima >= checkDaysAgo);
+  if (!(row.statusPr !== 'RECEIVED' || recentTerima || row.tanggalTerima == null || hasPickingGr)) {
+    return false;
+  }
+
+  if (row.linkedPartsJson && row.linkedPartsJson.includes('"manuallyArchived":true')) {
+    return false;
+  }
+
+  return true;
+}
+
 export type SyncSparepartOptions = {
   odooNotes?: string | null;
   candidateHarga?: number | null;

@@ -215,9 +215,33 @@ export function matchItemsToLines(items: any[], lines: any[]): Map<number, any> 
   const result = new Map<number, any>();
   if (!items || items.length === 0 || !lines || lines.length === 0) return result;
 
+  const usedItemIds = new Set<number>();
+  const usedLineIds = new Set<any>();
+
+  // Pass 0: Deterministic match via persisted Odoo PO line ID (immune to renames/splits).
+  const lineById = new Map<number, any>();
+  for (const line of lines) {
+    const lid = Number(line?.id);
+    if (Number.isInteger(lid) && lid > 0 && !lineById.has(lid)) {
+      lineById.set(lid, line);
+    }
+  }
+  for (const item of items) {
+    const itemPoLineId = Number(item?.odooPoLineId);
+    if (Number.isInteger(itemPoLineId) && itemPoLineId > 0 && lineById.has(itemPoLineId)) {
+      const exactLine = lineById.get(itemPoLineId);
+      result.set(item.id, exactLine);
+      usedItemIds.add(item.id);
+      usedLineIds.add(exactLine.id !== undefined ? exactLine.id : exactLine);
+    }
+  }
+
   const candidates: { item: any; line: any; score: number }[] = [];
   for (const item of items) {
+    if (usedItemIds.has(item.id)) continue;
     for (const line of lines) {
+      const lineKey = line.id !== undefined ? line.id : line;
+      if (usedLineIds.has(lineKey)) continue;
       const score = computeLineMatchScore(line, item, lines.length, items.length);
       if (score >= 20) {
         candidates.push({ item, line, score });
@@ -226,9 +250,6 @@ export function matchItemsToLines(items: any[], lines: any[]): Map<number, any> 
   }
 
   candidates.sort((a, b) => b.score - a.score);
-
-  const usedItemIds = new Set<number>();
-  const usedLineIds = new Set<any>();
 
   for (const cand of candidates) {
     const itemId = cand.item.id;
@@ -322,8 +343,13 @@ export function filterTrueSplitSiblings(
   matchedPoMap: Map<number, any>
 ): any[] {
   const itemMeta = parsePackMetadata(item?.linkedPartsJson);
+  const itemPoLineId = Number(item?.odooPoLineId);
   return rawSiblingItems.filter((sib: any) => {
     if (sib.id === item.id) return true;
+    const sibPoLineId = Number(sib?.odooPoLineId);
+    if (Number.isInteger(itemPoLineId) && itemPoLineId > 0 && Number.isInteger(sibPoLineId) && sibPoLineId > 0) {
+      return itemPoLineId === sibPoLineId;
+    }
     const sibMatchedLine = matchedPoMap.get(sib.id);
     if (sibMatchedLine && matchedLine && sibMatchedLine.id && matchedLine.id && sibMatchedLine.id !== matchedLine.id) {
       return false;
@@ -378,6 +404,23 @@ export function matchOdooPrLinesToLocal(
   validReqLines: { line: any; prodName: string; cleanProdName: string; qty: number; price: number }[],
   localItems: any[]
 ) {
+  const assignedLocalByLineIdx = new Map<number, any>();
+  const usedLocalItemIds = new Set<number>();
+
+  // Pass 0: Deterministic match via persisted Odoo PR line ID (immune to item renames/splits).
+  for (let li = 0; li < validReqLines.length; li++) {
+    const rawLineId = Number(validReqLines[li]?.line?.id);
+    if (!Number.isInteger(rawLineId) || rawLineId <= 0) continue;
+    const matchingLocals = localItems.filter((l: any) => Number(l?.odooPrLineId) === rawLineId);
+    if (matchingLocals.length === 0) continue;
+    const primary =
+      matchingLocals.find((l: any) => !l.tanggalTerima && l.statusPo !== 'DONE') || matchingLocals[0];
+    assignedLocalByLineIdx.set(li, primary);
+    for (const m of matchingLocals) {
+      usedLocalItemIds.add(m.id);
+    }
+  }
+
   const getLineExactNames = (v: { line: any; prodName: string; cleanProdName: string }) => {
     const names = new Set<string>();
     if (v.cleanProdName) names.add(v.cleanProdName);
@@ -397,19 +440,23 @@ export function matchOdooPrLinesToLocal(
   const candidates: { li: number; ii: number; score: number }[] = [];
 
   for (let li = 0; li < validReqLines.length; li++) {
+    if (assignedLocalByLineIdx.has(li)) continue;
     const vLine = validReqLines[li];
     const cleanProdName = vLine.cleanProdName;
     const exactNamesForLine = lineExactNamesList[li];
     const lineHasExactLocalMatch = localItems.some((l: any) => {
+      if (usedLocalItemIds.has(l.id)) return false;
       const cn = (l.originalName || '').toLowerCase().trim();
       return Boolean(cn && exactNamesForLine.has(cn));
     });
 
     for (let ii = 0; ii < localItems.length; ii++) {
       const local = localItems[ii];
+      if (usedLocalItemIds.has(local.id)) continue;
       const cleanLocalName = (local.originalName || '').toLowerCase().trim();
       const localHasExactLineMatch = lineExactNamesList.some(
-        (otherSet) => Boolean(cleanLocalName && otherSet.has(cleanLocalName))
+        (otherSet, otherLi) =>
+          !assignedLocalByLineIdx.has(otherLi) && Boolean(cleanLocalName && otherSet.has(cleanLocalName))
       );
 
       let score = 0;
@@ -463,9 +510,6 @@ export function matchOdooPrLinesToLocal(
   }
 
   candidates.sort((a, b) => b.score - a.score);
-
-  const assignedLocalByLineIdx = new Map<number, any>();
-  const usedLocalItemIds = new Set<number>();
 
   for (const cand of candidates) {
     const targetItem = localItems[cand.ii];

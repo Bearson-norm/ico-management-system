@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   PENDING_ARRIVAL_WHERE,
   archiveOrReopenProcurementItems,
+  buildActiveTrackingSyncWhere,
+  buildOpenLocalPrsWhere,
+  matchesActiveTrackingSyncFilter,
   syncSparepartProcurement,
 } from './procurement-server';
 
@@ -224,4 +227,135 @@ test('archiveOrReopenProcurementItems restores manually archived items back to p
   assert.equal(updatedTrackings[0].data.linkedPartsJson, null);
   assert.equal(syncedSparepartUpdates[0].data.purchasingStatus, 'PO');
   assert.equal(syncedSparepartUpdates[0].data.purchasingNoPo, 'PO020');
+});
+
+test('buildActiveTrackingSyncWhere includes statusPo: null and excludes statusPr: null (non-nullable column)', () => {
+  const cutoff = new Date('2026-08-29T00:00:00Z');
+  const where = buildActiveTrackingSyncWhere(cutoff);
+  const serialized = JSON.stringify(where);
+
+  assert.equal(serialized.includes('"statusPo":null'), true);
+  assert.equal(serialized.includes('"statusPr":null'), false);
+  assert.equal(serialized.includes('manuallyArchived'), true);
+
+  // Verify the DONE and CANCELLED guards both explicitly allow statusPo: null
+  const doneGuard = where.AND[1];
+  const cancelGuard = where.AND[3];
+  assert.deepEqual(doneGuard.OR?.[0], { statusPo: null });
+  assert.deepEqual(cancelGuard.OR?.[0], { statusPo: null });
+});
+
+test('buildOpenLocalPrsWhere includes statusPo: null and excludes manuallyArchived items', () => {
+  const where = buildOpenLocalPrsWhere();
+  const serialized = JSON.stringify(where);
+
+  assert.equal(serialized.includes('"statusPo":null'), true);
+  assert.equal(serialized.includes('"statusPr":null'), false);
+  assert.equal(serialized.includes('manuallyArchived'), true);
+});
+
+test('matchesActiveTrackingSyncFilter includes PR05398-style APPROVED rows with null statusPo and excludes DONE/CANCELLED/archived', () => {
+  const checkDaysAgo = new Date('2026-08-29T00:00:00Z');
+
+  // PR05398 before sync: APPROVED PR, statusPo null, nomorPo null -> MUST be included!
+  assert.equal(
+    matchesActiveTrackingSyncFilter(
+      {
+        nomorPr: 'PR05398',
+        nomorPo: null,
+        statusPr: 'APPROVED',
+        statusPo: null,
+        tanggalTerima: null,
+        linkGr: null,
+        linkedPartsJson: null,
+      },
+      checkDaysAgo
+    ),
+    true
+  );
+
+  // Active PO
+  assert.equal(
+    matchesActiveTrackingSyncFilter(
+      {
+        nomorPr: 'PR05398',
+        nomorPo: 'P16145',
+        statusPr: 'PO',
+        statusPo: 'PO',
+        tanggalTerima: null,
+        linkGr: null,
+        linkedPartsJson: null,
+      },
+      checkDaysAgo
+    ),
+    true
+  );
+
+  // Completed DONE + RECEIVED older than 90 days with good.received link -> excluded
+  assert.equal(
+    matchesActiveTrackingSyncFilter(
+      {
+        nomorPr: 'PR04000',
+        nomorPo: 'P13000',
+        statusPr: 'RECEIVED',
+        statusPo: 'DONE',
+        tanggalTerima: new Date('2026-07-01T00:00:00Z'),
+        linkGr: 'https://foomx.odoo.com/web#id=10&model=good.received&view_type=form',
+        linkedPartsJson: null,
+      },
+      checkDaysAgo
+    ),
+    false
+  );
+
+  // Completed DONE + stock.picking fallback link -> still included for good.received upgrade
+  assert.equal(
+    matchesActiveTrackingSyncFilter(
+      {
+        nomorPr: 'PR04001',
+        nomorPo: 'P13001',
+        statusPr: 'RECEIVED',
+        statusPo: 'DONE',
+        tanggalTerima: new Date('2026-07-01T00:00:00Z'),
+        linkGr: 'https://foomx.odoo.com/web#id=11&model=stock.picking&view_type=form',
+        linkedPartsJson: null,
+      },
+      checkDaysAgo
+    ),
+    true
+  );
+
+  // Manually archived -> excluded even if nomorPr present
+  assert.equal(
+    matchesActiveTrackingSyncFilter(
+      {
+        nomorPr: 'PR03999',
+        nomorPo: null,
+        statusPr: 'APPROVED',
+        statusPo: null,
+        tanggalTerima: null,
+        linkGr: null,
+        linkedPartsJson: JSON.stringify({ manuallyArchived: true }),
+      },
+      checkDaysAgo
+    ),
+    false
+  );
+
+  // Cancelled -> excluded
+  assert.equal(
+    matchesActiveTrackingSyncFilter(
+      {
+        nomorPr: 'PR03998',
+        nomorPo: null,
+        statusPr: 'CANCELLED',
+        statusPo: 'CANCELLED',
+        tanggalTerima: null,
+        linkGr: null,
+        linkedPartsJson: null,
+      },
+      checkDaysAgo
+    ),
+    false
+  );
 });

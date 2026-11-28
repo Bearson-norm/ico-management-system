@@ -25,7 +25,16 @@ import {
   matchOdooPrLinesToLocal,
   shouldRecalculateLeadTimeOnSync,
 } from '@/lib/mtc/procurement-matching';
-import { syncSparepartProcurement } from '@/lib/mtc/procurement-server';
+import {
+  buildActiveTrackingSyncWhere,
+  buildOpenLocalPrsWhere,
+  syncSparepartProcurement,
+} from '@/lib/mtc/procurement-server';
+import {
+  OdooCredentials,
+  queryOdoo as sharedQueryOdoo,
+  sanitizeSessionId,
+} from '@/lib/mtc/odoo-client';
 
 function logDebug(message: string) {
   try {
@@ -194,104 +203,15 @@ async function fetchChatterLogs(
   return [];
 }
 
-// JSON-RPC helper for Odoo
-async function queryOdoo(
+// JSON-RPC helper for Odoo (delegates to shared client while appending sync debug logs)
+function queryOdoo(
   model: string,
   method: string,
   args: any[],
   kwargs: any = {},
-  options: { odooPassword?: string; odooDb?: string; odooUid?: number; odooSessionId?: string } = {}
+  options: OdooCredentials = {}
 ) {
-  const odooSessionId = options.odooSessionId || process.env.ODOO_SESSION_ID || '';
-
-  logDebug(`RPC Request -> Model: ${model}, Method: ${method}, Args: ${JSON.stringify(args)}, Kwargs: ${JSON.stringify(kwargs)}`);
-
-  if (odooSessionId) {
-    // METHOD A: Internal browser API using Cookie session_id
-    const payload = {
-      jsonrpc: '2.0',
-      method: 'call',
-      params: {
-        model,
-        method,
-        args,
-        kwargs
-      },
-      id: Math.floor(Math.random() * 10000)
-    };
-
-    const res = await fetch('https://foomx.odoo.com/web/dataset/call_kw', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Cookie': `session_id=${odooSessionId}`
-      },
-      body: JSON.stringify(payload),
-      // 15 seconds timeout to prevent VPS latency failures
-      signal: AbortSignal.timeout(15000)
-    });
-
-    if (!res.ok) {
-      logDebug(`RPC HTTP Error: status ${res.status}`);
-      throw new Error(`HTTP error! status: ${res.status}`);
-    }
-
-    const json = await res.json();
-    if (json.error) {
-      logDebug(`RPC Error Response: ${JSON.stringify(json.error)}`);
-      throw new Error(json.error.message || JSON.stringify(json.error));
-    }
-
-    logDebug(`RPC Success Response (Length: ${Array.isArray(json.result) ? json.result.length : 'Object'})`);
-    return json.result;
-  } else {
-    // METHOD B: Standard Developer / RPC API
-    const odooPassword = options.odooPassword || process.env.ODOO_PASSWORD || '';
-    if (!odooPassword) {
-      throw new Error('Kredensial Odoo tidak lengkap (Password/API Key atau Cookie Session ID diperlukan)');
-    }
-    const odooDb = options.odooDb || 'foom-production-5808833';
-    const parsedUid = typeof options.odooUid === 'number' ? options.odooUid : parseInt(String(options.odooUid || ''));
-    const odooUid = (!isNaN(parsedUid) && parsedUid > 0) ? parsedUid : 34;
-
-    const payload = {
-      jsonrpc: '2.0',
-      method: 'call',
-      params: {
-        service: 'object',
-        method: 'execute_kw',
-        args: [
-          odooDb,                     // Database
-          odooUid,                    // UID
-          odooPassword,               // Password/Token
-          model,
-          method,
-          args,
-          kwargs
-        ]
-      },
-      id: Math.floor(Math.random() * 10000)
-    };
-
-    const res = await fetch('https://foomx.odoo.com/jsonrpc', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      // 15 seconds timeout to prevent VPS latency failures
-      signal: AbortSignal.timeout(15000)
-    });
-
-    if (!res.ok) {
-      throw new Error(`HTTP error! status: ${res.status}`);
-    }
-
-    const json = await res.json();
-    if (json.error) {
-      throw new Error(json.error.message || JSON.stringify(json.error));
-    }
-
-    return json.result;
-  }
+  return sharedQueryOdoo(model, method, args, kwargs, options, logDebug);
 }
 
 // Helper to find Requests or Requisitions by name with fuzzy fallback (prioritizes purchase.request over purchase.requisition)
@@ -398,13 +318,6 @@ async function findOdooPR(
   return null;
 }
 
-
-function sanitizeSessionId(raw: string | undefined | null): string {
-  if (!raw) return '';
-  const trimmed = raw.trim().replace(/^["']|["']$/g, '');
-  const match = trimmed.match(/session_id=([a-f0-9]+)/i) || trimmed.match(/([a-f0-9]{32,40})/i);
-  return match ? match[1] : trimmed;
-}
 
 // POST /api/mtc/odoo/sync
 export async function POST(req: NextRequest) {
@@ -777,22 +690,7 @@ export async function POST(req: NextRequest) {
       // Cari nomor PR yang masih berstatus aktif/terbuka di DB lokal agar tidak tertinggal meski > 60 hari
       // Abaikan PR yang sudah CANCELLED/REJECTED/RECEIVED atau ditutup manual agar dokumen lama tidak terus dikejar
       const openLocalPRs = await prisma.procurementTracking.findMany({
-        where: {
-          nomorPr: { not: null },
-          AND: [
-            {
-              OR: [
-                { statusPr: { in: ['DRAFT', 'TO_APPROVE', 'APPROVED', 'RFQ'] } },
-                { nomorPo: null },
-                { nomorPo: '' },
-                { statusPo: null },
-                { statusPo: { notIn: ['DONE', 'CANCELLED'] } }
-              ]
-            },
-            { statusPr: { notIn: ['CANCELLED', 'REJECTED', 'RECEIVED'] } },
-            { OR: [{ linkedPartsJson: null }, { NOT: { linkedPartsJson: { contains: '"manuallyArchived":true' } } }] }
-          ]
-        },
+        where: buildOpenLocalPrsWhere(),
         select: { nomorPr: true },
         distinct: ['nomorPr']
       });
@@ -836,7 +734,7 @@ export async function POST(req: NextRequest) {
             'purchase.request.line',
             'search_read',
             [[['request_id', 'in', reqIds]]],
-            { fields: ['request_id', 'product_id', 'product_qty', 'estimated_cost', 'name'], limit: 5000 },
+            { fields: ['id', 'request_id', 'product_id', 'product_qty', 'estimated_cost', 'name'], limit: 5000 },
             odooOptions
           );
 
@@ -939,12 +837,14 @@ export async function POST(req: NextRequest) {
                   const shouldPreserveQty = !!(matchedItem.tanggalTerima || matchedItem.statusPo === 'DONE' || hasSplitSibling);
                   const odooPackM = getOdooPackMultiplier(matchedItem.linkedPartsJson);
 
+                  const odooPrLineIdVal = Number(line?.id) > 0 ? Number(line.id) : null;
                   const updateData: any = {
                     statusPr: effectiveStatusPr,
                     ...(!isAlreadyPastPr && price > 0 ? { harga: odooPackM > 1 ? Number((price / odooPackM).toFixed(2)) : price } : {}),
                     ...(!shouldPreserveQty ? { qty } : {}),
                     sparepartId: resolvedSpId,
                     isStocked: resolvedSpId ? true : undefined,
+                    ...(odooPrLineIdVal && matchedItem.odooPrLineId !== odooPrLineIdVal ? { odooPrLineId: odooPrLineIdVal } : {}),
                   };
 
                   if (localStatusPr !== 'CANCELLED' && matchedItem.statusPo === 'CANCELLED') {
@@ -993,6 +893,7 @@ export async function POST(req: NextRequest) {
                       else if (dbExisting.nomorPo && dbExisting.statusPo !== 'CANCELLED') effectiveStatusPr = 'PO';
                       else if (dbExisting.statusPo === 'RFQ' || dbExisting.statusPo === 'TO_APPROVE') effectiveStatusPr = dbExisting.statusPo;
                     }
+                    const odooPrLineIdVal = Number(line?.id) > 0 ? Number(line.id) : null;
                     const dbUpdateData: any = {
                       statusPr: effectiveStatusPr,
                       ...(localStatusPr !== 'CANCELLED' && dbExisting.statusPo === 'CANCELLED' ? { statusPo: null, nomorPo: null } : {}),
@@ -1000,6 +901,7 @@ export async function POST(req: NextRequest) {
                       ...(!shouldPreserveQty ? { qty } : {}),
                       sparepartId: resolvedSpId,
                       isStocked: resolvedSpId ? true : undefined,
+                      ...(odooPrLineIdVal && dbExisting.odooPrLineId !== odooPrLineIdVal ? { odooPrLineId: odooPrLineIdVal } : {}),
                     };
                     if (hasActualChanges(dbExisting, dbUpdateData)) {
                       await tx.procurementTracking.update({
@@ -1022,7 +924,8 @@ export async function POST(req: NextRequest) {
                         sparepartId,
                         isStocked: sparepartId ? true : false,
                         productCategory: 'Sparepart',
-                        urgency: 'Normal'
+                        urgency: 'Normal',
+                        odooPrLineId: Number(line?.id) > 0 ? Number(line.id) : null,
                       }
                     });
                     usedLocalItemIds.add(createdItem.id);
@@ -1427,36 +1330,7 @@ export async function POST(req: NextRequest) {
       // 3. Belum berstatus CANCELLED (statusPr != 'CANCELLED' && statusPo != 'CANCELLED')
       // 4. Belum berstatus RECEIVED (kecuali jika baru diterima fisik dalam 90 hari terakhir untuk sinkronisasi dokumen GR Odoo)
       const trackingItems = await prisma.procurementTracking.findMany({
-        where: {
-          AND: [
-            {
-              OR: [
-                { nomorPr: { not: null, notIn: ['', '-'] } },
-                { nomorPo: { not: null, notIn: ['', '-'] } }
-              ]
-            },
-            {
-              OR: [
-                { statusPo: { not: 'DONE' } },
-                { linkGr: { contains: 'model=stock.picking' } }
-              ]
-            },
-            {
-              statusPr: { not: 'CANCELLED' }
-            },
-            {
-              statusPo: { not: 'CANCELLED' }
-            },
-            {
-              OR: [
-                { statusPr: { not: 'RECEIVED' } },
-                { tanggalTerima: { gte: checkDaysAgo } },
-                { tanggalTerima: null },
-                { linkGr: { contains: 'model=stock.picking' } }
-              ]
-            }
-          ]
-        },
+        where: buildActiveTrackingSyncWhere(checkDaysAgo),
         include: {
           sparepart: true
         }
@@ -1978,7 +1852,7 @@ export async function POST(req: NextRequest) {
               'search_read',
               [[[parentField, '=', reqId]]],
               {
-                fields: ['product_id', 'product_qty', priceField, nameField],
+                fields: ['id', 'product_id', 'product_qty', priceField, nameField],
                 limit: 100
               },
               odooOptions
@@ -2019,13 +1893,18 @@ export async function POST(req: NextRequest) {
               const updateData: any = {
                 statusPr: localStatusPr,
                 odooNotes: chatterNotes || null,
-                linkReferences: combinePrAndPoLinks(item.linkReferences, odooPrUrl, 'pr')
+                linkReferences: combinePrAndPoLinks(item.linkReferences, odooPrUrl, 'pr'),
+                ...(!isRequisition && Number(matchedLine?.id) > 0 && item.odooPrLineId !== Number(matchedLine.id)
+                  ? { odooPrLineId: Number(matchedLine.id) }
+                  : {}),
               };
               if (clearCancelledPo || (localStatusPr !== 'CANCELLED' && item.statusPo === 'CANCELLED')) {
                 updateData.nomorPo = null;
                 updateData.statusPo = null;
                 updateData.vendor = null;
                 updateData.linkGr = null;
+                updateData.odooPoId = null;
+                updateData.odooPoLineId = null;
               }
               if (isGenericName(item.originalName)) {
                 const lineToUse = matchedLine || (prLines && prLines[0]);
@@ -2151,10 +2030,14 @@ export async function POST(req: NextRequest) {
               }
 
               const isConfirmedPo = odooState === 'purchase' || odooState === 'done';
+              const odooPoIdVal = Number(poId) > 0 ? Number(poId) : undefined;
+              const odooPoLineIdVal = Number(matchedLine?.id) > 0 ? Number(matchedLine.id) : undefined;
               const updateData: any = {
                 statusPr: localStatusPr,
                 nomorPo: isConfirmedPo ? poName : null,
                 odooNotes: chatterNotes || null,
+                ...(odooPoIdVal !== undefined ? { odooPoId: odooPoIdVal } : {}),
+                ...(odooPoLineIdVal !== undefined ? { odooPoLineId: odooPoLineIdVal } : {}),
               };
               if ((!item.nomorPr || item.nomorPr.trim() === '') && targetPo && targetPo.origin) {
                 const cleanOrigin = targetPo.origin.trim();
@@ -2376,6 +2259,9 @@ export async function POST(req: NextRequest) {
                         nomorTe: item.nomorTe,
                         odooNotes: chatterNotes || null,
                         linkedPartsJson: buildSplitChildPackJson(),
+                        odooPrLineId: item.odooPrLineId ?? null,
+                        odooPoId: odooPoIdVal ?? item.odooPoId ?? null,
+                        odooPoLineId: odooPoLineIdVal ?? item.odooPoLineId ?? null,
                         tanggalTerima: null,
                         isStocked: false,
                         linkGr: null
@@ -2439,6 +2325,9 @@ export async function POST(req: NextRequest) {
                     nomorPo: poName,
                     odooNotes: chatterNotes || null,
                     linkedPartsJson: buildSplitChildPackJson(),
+                    odooPrLineId: item.odooPrLineId ?? null,
+                    odooPoId: odooPoIdVal ?? item.odooPoId ?? null,
+                    odooPoLineId: odooPoLineIdVal ?? item.odooPoLineId ?? null,
                   }
                 });
                 logDebug(`Split GR untuk Item ID ${item.id}: ${newReceiptQty} diterima baru (updated), ${remainingQty} sisa pending (created)`);

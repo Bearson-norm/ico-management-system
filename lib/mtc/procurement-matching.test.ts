@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   filterTrueSplitSiblings,
   matchItemsToLines,
+  matchOdooPrLinesToLocal,
   shouldAutoMergeUnreceive,
   shouldRecalculateLeadTimeOnSync,
 } from './procurement-matching';
@@ -163,4 +164,91 @@ test('shouldRecalculateLeadTimeOnSync only triggers on initial receipt/GR transi
   assert.equal(shouldRecalculateLeadTimeOnSync('2026-10-05', 'PO', '2026-10-05', 'PO'), false);
   assert.equal(shouldRecalculateLeadTimeOnSync('2026-10-05', 'PO', '2026-10-06', 'DONE'), false);
   assert.equal(shouldRecalculateLeadTimeOnSync(null, 'PO', null, 'PO'), false);
+});
+
+test('matchOdooPrLinesToLocal matches deterministically via odooPrLineId even when product name changes and protects split siblings', () => {
+  const validReqLines = [
+    {
+      line: { id: 12985, name: 'Air Duster Gun Renamed in Odoo' },
+      prodName: 'Air Duster Gun Renamed in Odoo',
+      cleanProdName: 'air duster gun renamed in odoo',
+      qty: 10,
+      price: 80000,
+    },
+  ];
+  const localItems = [
+    {
+      id: 2217,
+      originalName: 'Tembakan Angin TEKIRO',
+      qty: 4,
+      harga: 80000,
+      odooPrLineId: 12985,
+      tanggalTerima: '2026-11-10T00:00:00.000Z',
+      statusPo: 'DONE',
+    },
+    {
+      id: 2218,
+      originalName: 'Tembakan Angin TEKIRO',
+      qty: 6,
+      harga: 80000,
+      odooPrLineId: 12985,
+      tanggalTerima: null,
+      statusPo: 'PO',
+    },
+  ];
+
+  const { assignedLocalByLineIdx, usedLocalItemIds } = matchOdooPrLinesToLocal(validReqLines, localItems);
+  assert.equal(assignedLocalByLineIdx.get(0)?.id, 2218);
+  assert.equal(usedLocalItemIds.has(2217), true);
+  assert.equal(usedLocalItemIds.has(2218), true);
+});
+
+test('matchItemsToLines binds via odooPoLineId even when PO line uses generic/renamed description and shares line across split siblings', () => {
+  const localItems = [
+    {
+      id: 301,
+      originalName: 'Acrylic Putih Kapur 5mm',
+      qty: 1,
+      odooPoLineId: 51897,
+      nomorPo: 'P16145',
+    },
+    {
+      id: 302,
+      originalName: 'Acrylic Bening 5mm',
+      qty: 1,
+      odooPoLineId: 51898,
+      nomorPo: 'P16145',
+    },
+    {
+      id: 303,
+      originalName: 'Acrylic Bening 5mm',
+      qty: 2,
+      odooPoLineId: 51898,
+      nomorPo: 'P16145',
+      tanggalTerima: '2026-11-20T00:00:00.000Z',
+    },
+  ];
+  const poLines = [
+    { id: 51897, name: 'EQUIPMENT', product_id: [9743, 'EQUIPMENT'], product_qty: 1, parentPoName: 'P16145' },
+    { id: 51898, name: 'EQUIPMENT', product_id: [9743, 'EQUIPMENT'], product_qty: 3, parentPoName: 'P16145' },
+  ];
+
+  const matched = matchItemsToLines(localItems, poLines);
+  assert.equal(matched.get(301)?.id, 51897);
+  assert.equal(matched.get(302)?.id, 51898);
+  assert.equal(matched.get(303)?.id, 51898);
+});
+
+test('filterTrueSplitSiblings uses odooPoLineId deterministically when present on both rows', () => {
+  const line1 = { id: 51897, product_qty: 1, parentPoName: 'P16145' };
+  const itemA = { id: 1, qty: 1, odooPoLineId: 51897, nomorPo: 'P16145' };
+  const itemSameSplit = { id: 2, qty: 2, odooPoLineId: 51897, nomorPo: 'P16145', tanggalTerima: '2026-11-20' };
+  const itemDifferentPoLine = { id: 3, qty: 1, odooPoLineId: 51898, nomorPo: 'P16145', tanggalTerima: '2026-11-20' };
+
+  const matchedMap = new Map<number, any>([[1, line1]]);
+  const siblings = filterTrueSplitSiblings(itemA, line1, [itemA, itemSameSplit, itemDifferentPoLine], matchedMap);
+  assert.deepEqual(
+    siblings.map((s) => s.id),
+    [1, 2]
+  );
 });

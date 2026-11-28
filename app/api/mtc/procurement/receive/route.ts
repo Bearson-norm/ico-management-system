@@ -426,6 +426,9 @@ export async function POST(req: NextRequest) {
                 ? `${tracking.odooNotes}\n[Penerimaan Parsial: ${actualReceiveUnits} diterima tgl ${tanggalTerima}, sisa ${remainingUnits} ${selectedUomUnit} menunggu]`
                 : `[Penerimaan Parsial: ${actualReceiveUnits} diterima tgl ${tanggalTerima}, sisa ${remainingUnits} ${selectedUomUnit} menunggu]`,
               linkedPartsJson: splitChildPackMetadata,
+              odooPrLineId: tracking.odooPrLineId ?? null,
+              odooPoId: tracking.odooPoId ?? null,
+              odooPoLineId: tracking.odooPoLineId ?? null,
             },
           });
         }
@@ -539,6 +542,9 @@ export async function POST(req: NextRequest) {
                 ? `${tracking.odooNotes}\n[Penerimaan Parsial: ${actualReceiveUnits} diterima tgl ${tanggalTerima}, sisa ${remainingUnits} ${selectedUomUnit} menunggu]`
                 : `[Penerimaan Parsial: ${actualReceiveUnits} diterima tgl ${tanggalTerima}, sisa ${remainingUnits} ${selectedUomUnit} menunggu]`,
               linkedPartsJson: splitChildPackMetadata,
+              odooPrLineId: tracking.odooPrLineId ?? null,
+              odooPoId: tracking.odooPoId ?? null,
+              odooPoLineId: tracking.odooPoLineId ?? null,
             },
           });
         }

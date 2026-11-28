@@ -200,11 +200,17 @@ model ProcurementTracking {
   sheetId          String?   @map("sheet_id")
   odooNotes        String?   @map("odoo_notes")       // Log pesan Chatter dari Odoo
   linkedPartsJson  String?   @map("linked_parts_json")
+  odooPrLineId     Int?      @map("odoo_pr_line_id")
+  odooPoId         Int?      @map("odoo_po_id")
+  odooPoLineId     Int?      @map("odoo_po_line_id")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
   sparepart        Sparepart? @relation(fields: [sparepartId], references: [id])
 
+  @@index([odooPrLineId])
+  @@index([odooPoId])
+  @@index([odooPoLineId])
   @@map("procurement_tracking")
 }
 

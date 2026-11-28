@@ -57,6 +57,18 @@ export default function ProcurementTrackingPage() {
   const [tempOdooMinDate, setTempOdooMinDate] = useState('');
   const [manualSyncStatus, setManualSyncStatus] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
 
+  // Watchdog audit state (Odoo vs Web discrepancies)
+  const [auditResult, setAuditResult] = useState<{
+    configured?: boolean;
+    error?: string;
+    checkedAt?: string;
+    missingPrInWeb: { prNo: string; state: string; poNumbers: string[] }[];
+    missingPoInWeb: { prNo: string; poNumbers: string[]; vendor: string | null }[];
+    summary: { missingPrCount: number; missingPoCount: number; totalIssues: number; unlinkedIdsCount: number };
+  } | null>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditDismissed, setAuditDismissed] = useState(false);
+
   // Odoo processed modal state
   const [showOdooProcessedModal, setShowOdooProcessedModal] = useState(false);
   const [odooProcessedItem, setOdooProcessedItem] = useState<TrackingItem | null>(null);
@@ -179,6 +191,7 @@ export default function ProcurementTrackingPage() {
     }
 
     loadSettings();
+    runOdooAudit(false);
   }, []);
 
   useEffect(() => {
@@ -238,6 +251,39 @@ export default function ProcurementTrackingPage() {
     } catch (e) {}
   }
 
+  async function runOdooAudit(showToast = false) {
+    setAuditLoading(true);
+    try {
+      const res = await fetch('/api/mtc/odoo/audit', { cache: 'no-store' });
+      const json = await res.json();
+      if (json.success && json.data) {
+        setAuditResult(json.data);
+        if (json.data.summary?.totalIssues > 0) {
+          setAuditDismissed(false);
+        }
+        if (showToast) {
+          if (!json.data.configured) {
+            alert('Kredensial Odoo belum dikonfigurasi pada menu Pengaturan (⚙️).');
+          } else if (json.data.error) {
+            alert(`⚠️ Audit Odoo gagal: ${json.data.error}`);
+          } else if (json.data.summary?.totalIssues > 0) {
+            alert(
+              `⚠️ Ditemukan ${json.data.summary.totalIssues} selisih Odoo vs Web (${json.data.summary.missingPrCount} PR belum masuk, ${json.data.summary.missingPoCount} PO belum sinkron). Silakan klik "Sinkronkan Sekarang" pada banner peringatan.`
+            );
+          } else {
+            alert('✅ Audit Odoo selesai: 0 selisih PR/PO antara Odoo Cloud dan Web.');
+          }
+        }
+      }
+    } catch (err) {
+      if (showToast) {
+        alert('⚠️ Gagal menjalankan audit Odoo vs Web.');
+      }
+    } finally {
+      setAuditLoading(false);
+    }
+  }
+
   async function handleOneClickSync() {
     if (!odooSessionId || !odooSessionId.trim()) {
       setShowSettingsModal(true);
@@ -262,6 +308,7 @@ export default function ProcurementTrackingPage() {
       if (json.success) {
         alert('✓ Sinkronisasi Odoo Cloud berhasil!');
         await fetchData();
+        await runOdooAudit(false);
       } else {
         alert(`⚠️ Gagal menyinkronkan data: ${json.error}`);
       }
@@ -1077,6 +1124,8 @@ export default function ProcurementTrackingPage() {
       <HeaderSection
         actionLoading={actionLoading}
         handleOneClickSync={handleOneClickSync}
+        auditLoading={auditLoading}
+        onRunAudit={() => runOdooAudit(true)}
         openSettingsModal={() => {
           setTempOdooPassword(odooPassword);
           setTempOdooDb(odooDb);
@@ -1089,6 +1138,82 @@ export default function ProcurementTrackingPage() {
       />
 
       <div className="page-body">
+        {auditResult && !auditResult.error && auditResult.summary?.totalIssues > 0 && !auditDismissed && (
+          <div
+            role="alert"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 12,
+              padding: '12px 16px',
+              marginBottom: 16,
+              borderRadius: 10,
+              background: '#fffbeb',
+              border: '1px solid #f59e0b',
+              color: '#92400e',
+              fontSize: 13,
+            }}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ fontWeight: 700 }}>
+                ⚠️ Watchdog Odoo: Ditemukan {auditResult.summary.totalIssues} selisih antara Odoo Cloud dan Web
+                ({auditResult.summary.missingPrCount} PR belum masuk, {auditResult.summary.missingPoCount} PO belum sinkron)
+              </div>
+              <div style={{ fontSize: 12, opacity: 0.9 }}>
+                {auditResult.missingPoInWeb.length > 0 && (
+                  <span>
+                    PO belum masuk:{' '}
+                    {auditResult.missingPoInWeb
+                      .slice(0, 5)
+                      .map((m) => `${m.prNo} → ${m.poNumbers.join('/')}`)
+                      .join(', ')}
+                    {auditResult.missingPoInWeb.length > 5 ? ` (+${auditResult.missingPoInWeb.length - 5} lainnya)` : ''}
+                    {auditResult.missingPrInWeb.length > 0 ? ' • ' : ''}
+                  </span>
+                )}
+                {auditResult.missingPrInWeb.length > 0 && (
+                  <span>
+                    PR belum masuk:{' '}
+                    {auditResult.missingPrInWeb
+                      .slice(0, 5)
+                      .map((m) => m.prNo)
+                      .join(', ')}
+                    {auditResult.missingPrInWeb.length > 5 ? ` (+${auditResult.missingPrInWeb.length - 5} lainnya)` : ''}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-grn"
+                disabled={actionLoading === 'sync-main'}
+                onClick={handleOneClickSync}
+                style={{ fontSize: 12, fontWeight: 700, padding: '6px 12px', borderRadius: 6 }}
+              >
+                {actionLoading === 'sync-main' ? 'Menyinkronkan...' : '⚡ Sinkronkan Sekarang'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuditDismissed(true)}
+                style={{
+                  background: 'transparent',
+                  border: '1px solid #d97706',
+                  color: '#92400e',
+                  borderRadius: 6,
+                  padding: '5px 10px',
+                  fontSize: 12,
+                  cursor: 'pointer',
+                }}
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        )}
+
         <MetricCards
           stats={stats}
           cardFilter={cardFilter}

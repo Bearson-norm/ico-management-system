@@ -4,12 +4,16 @@ type HeaderSectionProps = {
   actionLoading: string | null;
   handleOneClickSync: () => void;
   openSettingsModal: () => void;
+  auditLoading?: boolean;
+  onRunAudit?: () => void;
 };
 
 export const HeaderSection: React.FC<HeaderSectionProps> = ({
   actionLoading,
   handleOneClickSync,
   openSettingsModal,
+  auditLoading = false,
+  onRunAudit,
 }) => {
   return (
     <div
@@ -72,6 +76,32 @@ export const HeaderSection: React.FC<HeaderSectionProps> = ({
             '⚡ Sinkronkan Odoo Cloud'
           )}
         </button>
+
+        {onRunAudit && (
+          <button
+            type="button"
+            className="btn"
+            disabled={auditLoading || actionLoading === 'sync-main'}
+            onClick={onRunAudit}
+            style={{
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              height: 40,
+              padding: '0 14px',
+              fontSize: 13,
+              border: '1px solid var(--br)',
+              background: 'var(--sf2)',
+              color: 'var(--tx)',
+              borderRadius: 8,
+              cursor: auditLoading ? 'wait' : 'pointer',
+            }}
+            title="Cek selisih PR & PO antara Odoo Cloud dan Web"
+          >
+            {auditLoading ? '⏳ Mengaudit...' : '🔍 Audit Odoo'}
+          </button>
+        )}
 
         <a
           href="/api/mtc/procurement/export?format=xlsx"
