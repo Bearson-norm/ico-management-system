@@ -125,9 +125,9 @@ function OfficialKopHeader({ pageNumber, totalPages }: { pageNumber: number; tot
     >
       <colgroup>
         <col style={{ width: '17%' }} />
-        <col style={{ width: '51%' }} />
-        <col style={{ width: '14%' }} />
-        <col style={{ width: '18%' }} />
+        <col style={{ width: '46%' }} />
+        <col style={{ width: '15%' }} />
+        <col style={{ width: '22%' }} />
       </colgroup>
       <tbody>
         <tr>
@@ -171,6 +171,7 @@ function OfficialKopHeader({ pageNumber, totalPages }: { pageNumber: number; tot
               padding: '3px 6px',
               verticalAlign: 'middle',
               whiteSpace: 'nowrap',
+              fontSize: 9.5,
             }}
           >
             No. Dokumen
@@ -181,6 +182,7 @@ function OfficialKopHeader({ pageNumber, totalPages }: { pageNumber: number; tot
               padding: '3px 6px',
               verticalAlign: 'middle',
               whiteSpace: 'nowrap',
+              fontSize: 9.5,
             }}
           >
             FLG/FORM/MTC/013-01
@@ -210,6 +212,7 @@ function OfficialKopHeader({ pageNumber, totalPages }: { pageNumber: number; tot
               padding: '3px 6px',
               verticalAlign: 'middle',
               whiteSpace: 'nowrap',
+              fontSize: 9.5,
             }}
           >
             Revisi
@@ -220,6 +223,7 @@ function OfficialKopHeader({ pageNumber, totalPages }: { pageNumber: number; tot
               padding: '3px 6px',
               verticalAlign: 'middle',
               whiteSpace: 'nowrap',
+              fontSize: 9.5,
             }}
           >
             02
@@ -251,6 +255,7 @@ function OfficialKopHeader({ pageNumber, totalPages }: { pageNumber: number; tot
               padding: '3px 6px',
               verticalAlign: 'middle',
               whiteSpace: 'nowrap',
+              fontSize: 9.5,
             }}
           >
             Tanggal Efektif
@@ -261,6 +266,7 @@ function OfficialKopHeader({ pageNumber, totalPages }: { pageNumber: number; tot
               padding: '3px 6px',
               verticalAlign: 'middle',
               whiteSpace: 'nowrap',
+              fontSize: 9.5,
             }}
           >
             30 November 2026
@@ -275,6 +281,7 @@ function OfficialKopHeader({ pageNumber, totalPages }: { pageNumber: number; tot
               padding: '3px 6px',
               verticalAlign: 'middle',
               whiteSpace: 'nowrap',
+              fontSize: 9.5,
             }}
           >
             Page
@@ -285,6 +292,7 @@ function OfficialKopHeader({ pageNumber, totalPages }: { pageNumber: number; tot
               padding: '3px 6px',
               verticalAlign: 'middle',
               whiteSpace: 'nowrap',
+              fontSize: 9.5,
             }}
           >
             {pageNumber}/{totalPages}
@@ -780,6 +788,25 @@ export default function MtcOpnamePrintPage({ params }: { params: { id: string } 
         .print-measure-layer th {
           background-color: #fff !important;
           color: #000 !important;
+        }
+
+        .print-sheet tbody td,
+        .print-measure-layer tbody td {
+          font-size: 9.5px;
+          line-height: 1.3;
+          padding: 3px 5px;
+        }
+
+        .print-sheet thead th,
+        .print-measure-layer thead th {
+          font-size: 9px;
+          font-weight: 700;
+          text-transform: none;
+          letter-spacing: 0;
+          white-space: normal;
+          word-break: break-word;
+          line-height: 1.25;
+          padding: 5px 4px;
         }
 
         .print-sheet tr.table-header th,
