@@ -503,7 +503,7 @@ export default function MtcOpnamePrintPage({ params }: { params: { id: string } 
   const renderIntroSection = () => (
     <div>
       {/* Sesi & Lokasi Metadata */}
-      <table style={{ width: '100%', marginBottom: 8, fontSize: 10, borderCollapse: 'collapse' }}>
+      <table className="meta-info-table" style={{ width: '100%', marginBottom: 8, fontSize: 10, borderCollapse: 'collapse' }}>
         <tbody>
           <tr>
             <td style={{ width: '14%', fontWeight: 'bold', padding: '2px 0' }}>Judul Sesi SO</td>
@@ -610,7 +610,7 @@ export default function MtcOpnamePrintPage({ params }: { params: { id: string } 
           <th style={{ border: '1px solid #000', padding: '5px 6px', width: 82 }}>Kode Barang</th>
           <th style={{ border: '1px solid #000', padding: '5px 6px' }}>Nama Sparepart / Barang</th>
           <th style={{ border: '1px solid #000', padding: '5px 6px', width: 72, textAlign: 'center' }}>Lokasi / Rak</th>
-          <th style={{ border: '1px solid #000', padding: '5px 4px', width: 42, textAlign: 'center' }}>Satuan</th>
+          <th style={{ border: '1px solid #000', padding: '5px 4px', width: 46, textAlign: 'center' }}>Satuan</th>
           {showSystemQtyInForm && (
             <th style={{ border: '1px solid #000', padding: '5px 4px', width: 52, textAlign: 'right' }}>Stok Sistem</th>
           )}
@@ -795,6 +795,11 @@ export default function MtcOpnamePrintPage({ params }: { params: { id: string } 
           font-size: 9.5px;
           line-height: 1.3;
           padding: 3px 5px;
+        }
+
+        .print-sheet .meta-info-table td,
+        .print-measure-layer .meta-info-table td {
+          border-bottom: none !important;
         }
 
         .print-sheet thead th,
