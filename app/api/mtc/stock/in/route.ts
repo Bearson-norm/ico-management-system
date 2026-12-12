@@ -32,6 +32,8 @@ export async function POST(req: NextRequest) {
           const sp = await tx.sparepart.findUnique({ where: { id: it.sparepartId } });
           if (!sp) throw new Error(`Sparepart ${it.sparepartId} tidak ditemukan`);
           
+          const bulkAsal = p.vendor ? `Stock In (${p.vendor})` : 'Stock In Manual';
+
           await tx.stockMovement.create({
             data: {
               tipe: 'IN',
@@ -42,9 +44,23 @@ export async function POST(req: NextRequest) {
               lokasi: sp.lokasi,
               purchaseType: p.purchaseType || null,
               vendor: p.vendor || null,
+              keterangan: sp.tipeUkur === 'bulk' ? `[Non-PO] Dari: ${bulkAsal}` : null,
               tanggal,
             },
           });
+
+          if (sp.tipeUkur === 'bulk') {
+            await tx.potonganFisik.create({
+              data: {
+                sparepartId: sp.id,
+                panjangAwal: it.qty,
+                panjangSisa: it.qty,
+                asal: bulkAsal,
+                tanggalMasuk: tanggal,
+                status: 'aktif',
+              },
+            });
+          }
 
           let calculatedAvgLeadTime = sp.avgLeadTime;
           let calculatedMaxLeadTime = sp.maxLeadTime;
@@ -62,6 +78,7 @@ export async function POST(req: NextRequest) {
             where: { id: it.sparepartId },
             data: {
               ...(it.harga != null && it.harga >= 0 ? { harga: it.harga } : {}),
+              ...(sp.tipeUkur === 'bulk' && !sp.aktif ? { aktif: true } : {}),
               purchasingStatus: 'NONE',
               purchasingQty: 0,
               prDate: null,
